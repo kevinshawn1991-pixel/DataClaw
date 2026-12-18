@@ -76,3 +76,33 @@ class CollectTest(unittest.TestCase):
                                 source('https://a.test/', status='blocked'))
         self.assertEqual(counts, {'failed': 4, 'skipped': 1})
         get.assert_not_called()
+
+    def test_quarantines_verification_pages_and_copyright_disputes(self, get, sleep):
+        get.side_effect = [
+            response(),
+            response('<h1>Checking your browser</h1>'),
+            response('<title>Just a moment...</title><form id="challenge-form"></form>'),
+            response('<main><div class="ambox">本条目疑似侵犯著作权。</div><p>待核对正文</p></main>'),
+            response('<main><h1>Checking your browser version</h1><p>Open the Help menu.</p></main>'),
+        ]
+        urls = [f'https://example.org/{path}' for path in ('check', 'challenge', 'rights', 'guide')]
+        counts = self.run_batch(*(source(url, exclude='.ambox') for url in urls))
+        self.assertEqual(counts, {'skipped': 3, 'saved': 1})
+        self.assertEqual([row['url'] for row in self.output('pages.jsonl')], [urls[-1]])
+        results = self.output('results.jsonl')
+        for row in results[:2]:
+            self.assertIn('访问验证', row['collection_reason'])
+        self.assertIn('疑似侵犯著作权', results[2]['collection_reason'])
+
+    def test_retries_url_when_first_selector_has_no_content(self, get, sleep):
+        html = '<main>正文</main>'
+        get.side_effect = [response(), response(html), response(html)]
+        counts = self.run_batch(
+            source('https://EXAMPLE.org:443/guide#anchor', selector='.missing'),
+            source('https://example.org/guide', selector='main'),
+            source('https://example.org/guide'))
+        self.assertEqual(counts, {'skipped': 1, 'saved': 1, 'duplicate': 1})
+        results = self.output('results.jsonl')
+        self.assertEqual(results[2]['duplicate_of'], results[1]['saved_url'])
+        self.assertEqual(self.output('pages.jsonl')[0]['text'], '正文')
+        self.assertEqual(get.call_count, 3)

@@ -15,7 +15,7 @@ description: Use when collecting public static HTML from known URLs or a ready s
 .venv/bin/python -m src.collect /absolute/path/to/sources.jsonl
 ```
 
-默认提取会剥离 `script/style/nav/footer/aside` 及常见维基导航盒、参考文献列表、编辑链接与维护框；若整批语种已核实可传 `--lang zh` 或 `--lang en`，混合语种按页标注。
+采集器先检查可识别的访问验证页和版权争议警告，再从正文中清理 `script/style/nav/footer` 及常见维基导航盒、参考文献列表、编辑链接与维护框。可识别的验证页和版权存疑页会跳过，批量结果在 `collection_reason` 留下原因。普通版权提示保留在 `notices`，供验收查阅。已核实语种可通过 `--lang zh`、`--lang en` 或清单的 `lang` 字段标注。
 
 ## 核验与调优
 

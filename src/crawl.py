@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import time
 from collections import deque
 from pathlib import Path
@@ -53,30 +54,73 @@ class Site:
 
 
 DEFAULT_NOISE = (
-    'script, style, nav, noscript, template, footer, aside, [role="navigation"], '
+    'script, style, nav, noscript, template, footer, [role="navigation"], '
     '.mw-editsection, .navbox, .reflist, .references, .ambox, .catlinks, .printfooter'
+)
+CHALLENGE_HEADINGS = {
+    'checking your browser', 'just a moment', 'verify you are human',
+    'verify that you are human', 'attention required! | cloudflare',
+    '请完成安全验证', '请验证您是人类',
+}
+RIGHTS_NOTICE = re.compile(r'copyright|版[权權]|著作[权權]|侵[权權]', re.IGNORECASE)
+RIGHTS_DISPUTE = re.compile(
+    r'copyright.{0,45}(?:violat|infring|disput|warning)|(?:suspect|violat|infring).{0,45}copyright'
+    r'|(?:疑似|涉嫌|侵犯|違反|违反|侵[权權]).{0,30}(?:版[权權]|著作[权權]|侵[权權])'
+    r'|(?:版[权權]|著作[权權]).{0,20}(?:争议|爭議|存疑|侵[权權]|警告)',
+    re.IGNORECASE,
 )
 
 
+def page_notices(page, title, heading):
+    if page.select_one('#challenge-form, #challenge-running, #cf-challenge-running'):
+        raise SkippedPage('网页要求访问验证')
+
+    # A short interstitial may have no provider-specific markup.
+    body_text = (page.body or page).get_text(' ', strip=True)
+    headings = {text.casefold().rstrip(' .。!！…') for text in (title, heading)}
+    if len(body_text) <= 500 and (
+        CHALLENGE_HEADINGS & headings
+        or any(text.startswith('checking your browser before accessing ') for text in headings)
+    ):
+        raise SkippedPage('网页要求访问验证')
+
+    notices = []
+    for node in page.select('.ambox, .copyright-warning, .copyvio, [role="alert"]'):
+        notice = ' '.join(node.get_text(' ', strip=True).split())
+        if node.css.match('.copyvio') or RIGHTS_DISPUTE.search(notice):
+            raise SkippedPage(f'网页存在版权存疑警告：{notice}')
+        if RIGHTS_NOTICE.search(notice) and notice not in notices:
+            notices.append(notice)
+    return notices
+
+
 def extract(page, url, selector=None, lang=None, exclude=None):
-    for node in page.select(DEFAULT_NOISE):
-        node.decompose()
+    title_node = page.title or page.h1
+    title = title_node.get_text(' ', strip=True) if title_node else ''
+    heading = page.h1.get_text(' ', strip=True) if page.h1 else ''
+    notices = page_notices(page, title, heading)
     if exclude:
         for node in page.select(exclude):
             node.decompose()
-    body = page.select_one(selector) if selector else (page.article or page.main or page.body)
-    if body:
+
+    candidates = [page.select_one(selector)] if selector else [page.article, page.main, page.body]
+    for body in candidates:
+        if body is None or body.decomposed:
+            continue
+        for node in body.select(DEFAULT_NOISE):
+            node.decompose()
         # Syntax highlighting often wraps each token in its own span.
-        for block in body.select('pre'):
+        for block in [body] if body.name == 'pre' else body.select('pre'):
             block.string = block.get_text()
-    text = body.get_text('\n', strip=True) if body else ''
-    if not text:
-        raise SkippedPage('未匹配正文')
-    title = page.title or page.h1
-    record = dict(url=url, title=title.get_text(strip=True) if title else '', text=text)
-    if lang:
-        record['lang'] = lang
-    return record
+        text = body.get_text('\n', strip=True)
+        if text:
+            record = dict(url=url, title=title, text=text)
+            if lang:
+                record['lang'] = lang
+            if notices:
+                record['notices'] = notices
+            return record
+    raise SkippedPage('未匹配正文')
 
 
 def crawl(start, limit, output, selector=None, lang=None, exclude=None):

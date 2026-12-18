@@ -70,3 +70,59 @@ class Skills(unittest.TestCase):
             self.assertEqual(len({c['id'] for c in chunks}), len(chunks))
             # Verify overlap actually preserves shared boundary text between adjacent chunks
             self.assertTrue(chunks[0]['text'][-30:] in chunks[1]['text'])
+
+    def test_manifest_uses_canonical_url_and_never_overwrites_saved_metadata(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pages = root / 'pages.jsonl'
+            pages.write_text(json.dumps({
+                'url': 'https://example.org/guide?version=2', 'text': 'Article body'
+            }) + '\n')
+            ready = {
+                'url': ' https://EXAMPLE.org:443/guide?version=2#notes ',
+                'status': 'ready', 'topic': 'topic', 'publisher': 'publisher', 'rights': 'CC BY 4.0',
+            }
+            lower_priority = {'url': 'https://example.org/guide?version=2', 'status': 'metadata', 'rights': 'unknown'}
+            other_version = dict(ready, url='https://example.org/guide?version=1', rights='Other')
+            saved = dict(ready, collection='saved', saved_url='https://example.org/guide?version=2')
+            for name, records in [
+                ('sources', [ready, lower_priority, other_version]),
+                ('results', [saved, dict(lower_priority, collection='skipped'),
+                             dict(lower_priority, collection='duplicate')]),
+            ]:
+                with self.subTest(name=name):
+                    manifest = root / f'{name}.jsonl'
+                    manifest.write_text(''.join(json.dumps(row) + '\n' for row in records))
+                    output = root / f'{name}-chunks.jsonl'
+                    subprocess.run([
+                        sys.executable, SKILLS / 'rag-builder/scripts/build.py',
+                        pages, output, '--manifest', manifest,
+                    ], check=True)
+                    chunk = json.loads(output.read_text())
+                    self.assertEqual(chunk['rights'], 'CC BY 4.0')
+                    self.assertEqual(chunk['publisher'], 'publisher')
+                    self.assertEqual(chunk['topic'], 'topic')
+
+    def test_min_chars_keeps_tail_text_without_short_chunks(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pages = root / 'pages.jsonl'
+            text = '前' * 100 + '尾'
+            pages.write_text(json.dumps({'source': 'guide', 'text': text}) + '\n')
+            for overlap in (0, 12):
+                with self.subTest(overlap=overlap):
+                    output = root / f'chunks-{overlap}.jsonl'
+                    subprocess.run([
+                        sys.executable, SKILLS / 'rag-builder/scripts/build.py',
+                        pages, output, '--max-chars', '100', '--min-chars', '40',
+                        '--overlap', str(overlap),
+                    ], check=True)
+                    chunks = list(map(json.loads, output.read_text().splitlines()))
+                    covered = set()
+                    for chunk in chunks:
+                        start = int(chunk['id'].rsplit('-', 1)[-1])
+                        end = start + len(chunk['text'])
+                        self.assertEqual(chunk['text'], text[start:end])
+                        self.assertTrue(40 <= len(chunk['text']) <= 100)
+                        covered.update(range(start, end))
+                    self.assertEqual(covered, set(range(len(text))))

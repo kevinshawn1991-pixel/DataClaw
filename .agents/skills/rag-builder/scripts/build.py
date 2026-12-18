@@ -3,6 +3,21 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
+
+
+def source_key(source):
+    """Match collected HTTP(S) URLs while leaving other corpus IDs intact."""
+    if isinstance(source, str):
+        try:
+            url = urlsplit(source.strip())
+            if url.scheme in ('http', 'https') and url.hostname and url.username is None:
+                default_port = 443 if url.scheme == 'https' else 80
+                port = url.port if url.port is not None else default_port
+                return url.scheme, url.hostname.rstrip('.'), port, url.path or '/', url.query
+        except ValueError:
+            pass
+    return source
 
 
 def load_manifest(path):
@@ -14,14 +29,21 @@ def load_manifest(path):
             if not line.strip():
                 continue
             row = json.loads(line)
+            collection = row.get('collection')
+            if collection is not None and collection != 'saved':
+                continue
             url = row.get('saved_url') or row.get('url')
             if url:
-                meta[url] = {
+                key = source_key(url)
+                priority = 2 if collection == 'saved' else int(row.get('status') == 'ready')
+                if key in meta and meta[key][0] >= priority:
+                    continue
+                meta[key] = priority, {
                     k: row[k]
                     for k in ('topic', 'publisher', 'rights', 'published')
                     if row.get(k) is not None
                 }
-    return meta
+    return {key: values for key, (_, values) in meta.items()}
 
 
 def chunks(paths, max_chars=1000, overlap=0, min_chars=0, manifest=None, topic=None, stats=None):
@@ -29,12 +51,14 @@ def chunks(paths, max_chars=1000, overlap=0, min_chars=0, manifest=None, topic=N
         raise ValueError('max_chars must be >= 1')
     if overlap < 0 or overlap >= max_chars:
         raise ValueError('overlap must be in [0, max_chars)')
+    if not 0 <= min_chars <= max_chars:
+        raise ValueError('min_chars must be in [0, max_chars]')
     meta_map = load_manifest(manifest)
     seen = set()
     if stats is None:
         stats = {}
     stats.update(inputs=0, empty=0, duplicate=0, short=0, chunks=0)
-    min_split = max(1, max_chars // 2)
+    min_split = max(1, max_chars // 2, min_chars - 1)
     for path in paths:
         with path.open(encoding='utf-8-sig') as stream:
             for line in stream:
@@ -56,7 +80,7 @@ def chunks(paths, max_chars=1000, overlap=0, min_chars=0, manifest=None, topic=N
                     continue
                 seen.add(key)
                 digest = hashlib.sha256(json.dumps(key).encode()).hexdigest()
-                extra = dict(meta_map.get(source, {}))
+                extra = dict(meta_map.get(source_key(source), {}))
                 if topic and 'topic' not in extra:
                     extra['topic'] = topic
                 start = 0
@@ -80,7 +104,9 @@ def chunks(paths, max_chars=1000, overlap=0, min_chars=0, manifest=None, topic=N
                     yield item
                     if end >= len(text):
                         break
-                    start = max(start + 1, end - overlap) if overlap else end
+                    next_start = max(start + 1, end - overlap)
+                    # Extend a short final chunk backward without discarding the tail.
+                    start = min(next_start, len(text) - min_chars)
 
 
 if __name__ == '__main__':
@@ -89,8 +115,8 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--max-chars', type=int, default=1000, help='Maximum characters per chunk (default: 1000)')
     parser.add_argument('--overlap', type=int, default=0, help='Overlap characters between consecutive chunks (default: 0)')
-    parser.add_argument('--min-chars', type=int, default=0, help='Skip documents shorter than this length (default: 0)')
-    parser.add_argument('--manifest', type=Path, help='Optional sources.jsonl to attach topic/publisher/rights/published')
+    parser.add_argument('--min-chars', type=int, default=0, help='Minimum chunk length; skip shorter documents (default: 0)')
+    parser.add_argument('--manifest', type=Path, help='Optional results.jsonl or sources.jsonl with source metadata')
     parser.add_argument('--topic', help='Optional topic label when not provided by manifest')
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)

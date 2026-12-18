@@ -26,11 +26,11 @@ description: 从任意话题出发，拆解子维度并全网搜索中英文公�
 .venv/bin/python -m src.collect /absolute/path/to/sources.jsonl
 ```
 
-- **质量验收**：逐条检查 `collected/results.jsonl` 的 `collection` 与 `collection_reason`，核对 `collected/pages.jsonl` 的标题、语种、字数与正文首尾，排除空壳、验证码、导航/参考文献堆砌或带版权存疑警告的页面。选择器不准确时在新批次调整 `selector`/`exclude` 重试；遵守 robots 与限速，遇拒绝或限流更换公开来源。
+- **质量验收**。检查 `collected/results.jsonl` 的 `collection`、失败原因 `collection_reason` 和保留的版权提示 `notices`。可识别的验证页及版权存疑页会在去噪前跳过。抽查 `collected/pages.jsonl` 的标题、语种、字数与正文首尾，排除残留的空壳、导航或参考文献堆砌。选择器不准确时调整 `selector`/`exclude` 后使用新批次重跑。同一清单中后续带正确选择器的同网址记录仍可重试。遵守 robots 与限速，遇拒绝或限流更换公开来源。
 
 ## 3. 衔接 RAG 与交付
 
-- **衔接 RAG**：若用户目标是为 AI 构建 RAG 数据底座，将已验收的 `collected/pages.jsonl` 与 `sources.jsonl` 交给 `rag-builder` 完成去重分块、元数据回填与检索核验。
+- **衔接 RAG**。若用户目标是为 AI 构建 RAG 数据底座，将已验收的 `collected/pages.jsonl` 与 `collected/results.jsonl` 交给 `rag-builder`，按成功采集的最终网址回填来源元数据，完成去重分块与检索核验。
 - **交付简报**：用用户语言（仅给话题默认中文）先写最有价值的发现，每项就近附原文链接与必要日期；再列值得打开的核心资料及价值，并明确指出**语种比例、子维度覆盖缺口、分歧点与失败项**。落盘时同步写入 `report.md`（附检索时间、查询词、去重来源数、保存正文数与失败原因），并在回复中链接报告、清单与已生成文件。
 
 **完成标准**：核心子维度均已检索并有核实出处；落盘模式下 `sources.jsonl`、`report.md` 与 `collected/`（若可采集）均已核验且缺口透明；若目标含 RAG，已移交或完成 `rag-builder` 验收。

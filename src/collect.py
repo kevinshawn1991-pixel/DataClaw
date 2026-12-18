@@ -39,7 +39,7 @@ def page_url(value):
 def collect_rows(sources, session, pages):
     sites = {}
     stopped = {}
-    seen_urls = set()
+    collected_urls = {}
     texts = {}
     for source in sources:
         if source.get('status') != 'ready' or source.get('kind') != 'html':
@@ -48,10 +48,10 @@ def collect_rows(sources, session, pages):
         try:
             url = page_url(source['url'])
             origin = urlsplit(url)[:2]
-            if url in seen_urls:
-                yield dict(source, collection='duplicate', collection_reason='重复网址', duplicate_of=url)
+            if url in collected_urls:
+                yield dict(source, collection='duplicate', collection_reason='重复网址',
+                           duplicate_of=collected_urls[url])
                 continue
-            seen_urls.add(url)
             if origin in stopped:
                 raise SkippedPage(stopped[origin])
             if origin not in sites:
@@ -72,11 +72,16 @@ def collect_rows(sources, session, pages):
 
         digest = hashlib.sha256(record['text'].encode('utf-8')).digest()
         if digest in texts:
+            collected_urls[url] = texts[digest]
             yield dict(source, collection='duplicate', collection_reason='重复正文', duplicate_of=texts[digest])
             continue
-        texts[digest] = url
         print(json.dumps(record, ensure_ascii=False), file=pages)
-        yield dict(source, collection='saved', saved_url=url)
+        texts[digest] = url
+        collected_urls[url] = url
+        result = dict(source, collection='saved', saved_url=url)
+        if 'notices' in record:
+            result['notices'] = record['notices']
+        yield result
 
 
 def collect(manifest):

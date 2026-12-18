@@ -51,3 +51,17 @@ class CrawlTest(unittest.TestCase):
                       selector='main', lang='zh', exclude='.promo-banner')
         self.assertEqual(rec['text'], '核心正文')
         self.assertEqual(rec['lang'], 'zh')
+        self.assertEqual(rec['notices'], ['版权提示'])
+
+    def test_preserves_selected_content_and_falls_back_from_empty_article(self):
+        from bs4 import BeautifulSoup
+        from src.crawl import extract
+
+        for markup, selector in [
+            ('<main><aside id="notes"><p>有效正文</p></aside></main>', '#notes'),
+            ('<article><nav>导航</nav></article><main>有效正文</main>', None),
+        ]:
+            with self.subTest(selector=selector):
+                page = BeautifulSoup(markup, 'html.parser')
+                rec = extract(page, 'https://example.test/doc', selector=selector)
+                self.assertEqual(rec['text'], '有效正文')
