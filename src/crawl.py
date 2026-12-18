@@ -10,46 +10,85 @@ import requests
 from bs4 import BeautifulSoup
 
 
-def crawl(start, limit, output, selector=None, lang=None):
-    origin = urlsplit(start)
-    if origin.scheme not in ('http', 'https') or not origin.hostname or limit < 1:
-        raise ValueError('请指定 HTTP(S) 网址和正整数页数')
-    session = requests.Session()
-    agent = 'DataClaw'
-    session.headers['User-Agent'] = agent + '/1.0'
+class SkippedPage(ValueError):
+    """The requested URL did not yield an eligible HTML page."""
 
-    def fetch(url):
-        response = session.get(url, timeout=20, allow_redirects=False)
+
+class Site:
+    """Reuse one origin's robots rules and pacing across approved URLs."""
+
+    def __init__(self, session, start):
+        self.origin = urlsplit(start)[:2]
+        self.session = session
+        self.agent = 'DataClaw'
+        session.headers['User-Agent'] = self.agent + '/1.0'
+        robots = self.fetch(urljoin(start, '/robots.txt'))
+        if robots.status_code != 404:
+            robots.raise_for_status()
+        self.rules = RobotFileParser()
+        self.rules.parse([] if robots.status_code == 404 else robots.text.splitlines())
+        self.delay = max(1, self.rules.crawl_delay(self.agent) or 0)
+
+    def fetch(self, url):
+        if urlsplit(url)[:2] != self.origin:
+            raise ValueError('网址与 robots.txt 不同源')
+        response = self.session.get(url, timeout=20, allow_redirects=False)
         if 300 <= response.status_code < 400:
             raise ValueError(f'请直接使用跳转后的网址 {response.headers.get("Location")}')
         return response
 
-    rules = RobotFileParser()
-    robots = fetch(urljoin(start, '/robots.txt'))
-    if robots.status_code != 404:
-        robots.raise_for_status()
-    rules.parse([] if robots.status_code == 404 else robots.text.splitlines())
-    delay = max(1, rules.crawl_delay(agent) or 0)
+    def read(self, url):
+        if not self.rules.can_fetch(self.agent, url):
+            raise SkippedPage('robots.txt 禁止访问')
+        time.sleep(self.delay)
+        response = self.fetch(url)
+        response.raise_for_status()
+        content_type = response.headers.get('Content-Type', '').lower()
+        if 'text/html' not in content_type:
+            raise SkippedPage('非 HTML 页面')
+        encoding = None
+        if 'charset=' in content_type:
+            encoding = requests.utils.get_encoding_from_headers(response.headers)
+        return BeautifulSoup(response.content, 'html.parser', from_encoding=encoding)
+
+
+def extract(page, url, selector=None, lang=None):
+    for node in page.select('script, style, nav, noscript, template'):
+        node.decompose()
+    body = page.select_one(selector) if selector else (page.article or page.main or page.body)
+    if body:
+        # Syntax highlighting often wraps each token in its own span.
+        for block in body.select('pre'):
+            block.string = block.get_text()
+    text = body.get_text('\n', strip=True) if body else ''
+    if not text:
+        raise SkippedPage('未匹配正文')
+    title = page.title or page.h1
+    record = dict(url=url, title=title.get_text(strip=True) if title else '', text=text)
+    if lang:
+        record['lang'] = lang
+    return record
+
+
+def crawl(start, limit, output, selector=None, lang=None):
+    origin = urlsplit(start)
+    if origin.scheme not in ('http', 'https') or not origin.hostname or limit < 1:
+        raise ValueError('请指定 HTTP(S) 网址和正整数页数')
     start = urldefrag(start).url
     queue = deque([start])
     seen = {start}
     output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open('x', encoding='utf8') as file:
+    with requests.Session() as session, output.open('x', encoding='utf8') as file:
+        site = Site(session, start)
         for _ in range(limit):
             if not queue:
                 break
             url = queue.popleft()
-            if not rules.can_fetch(agent, url):
-                print('robots.txt 禁止访问', url)
+            try:
+                page = site.read(url)
+            except SkippedPage as error:
+                print(error, url)
                 continue
-            time.sleep(delay)
-            response = fetch(url)
-            response.raise_for_status()
-            if 'text/html' not in response.headers.get('Content-Type', '').lower():
-                continue
-            page = BeautifulSoup(response.content, 'html.parser',
-                                 from_encoding=requests.utils.get_encoding_from_headers(response.headers)
-                                 if 'charset=' in response.headers.get('Content-Type', '').lower() else None)
             for link in page.select('a[href]'):
                 target = urldefrag(urljoin(url, link['href'])).url
                 if len(seen) >= limit:
@@ -57,20 +96,13 @@ def crawl(start, limit, output, selector=None, lang=None):
                 if target not in seen and urlsplit(target)[:2] == origin[:2]:
                     seen.add(target)
                     queue.append(target)
-            for node in page.select('script, style, nav, noscript, template'):
-                node.decompose()
-            body = page.select_one(selector) if selector else (
-                page.article or page.main or page.body)
-            if body:
-                title = page.title or page.h1
-                record = dict(url=url, title=title.get_text(strip=True) if title else '',
-                              text=body.get_text('\n', strip=True))
-                if lang:
-                    record["lang"] = lang
-                file.write(json.dumps(record, ensure_ascii=False) + '\n')
-                print('已保存', url)
-            else:
-                print('未匹配正文', url)
+            try:
+                record = extract(page, url, selector, lang)
+            except SkippedPage as error:
+                print(error, url)
+                continue
+            file.write(json.dumps(record, ensure_ascii=False) + '\n')
+            print('已保存', url)
 
 
 if __name__ == '__main__':

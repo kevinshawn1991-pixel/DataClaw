@@ -1,9 +1,21 @@
 # DataClaw
 
-采集公开静态 HTML 正文。使用 Python 3.12，在仓库根目录运行以下命令。
+在 Codex 里输入话题即可检索公开资料，也可以直接从网址采集静态 HTML 正文。
+
+## 话题搜索
+
+在 DataClaw 中打开 Codex，直接输入 `$topic-search 城市阳台种菜`。也可以指定范围，例如 `$topic-search 近 30 天的开源语音识别模型，重点查 GitHub 和论文，整理 5 条`。
+
+[$topic-search](.agents/skills/topic-search/SKILL.md) 用 Codex 联网搜索中英文关键词，核对原文并合并重复报道。默认在 `data/<话题>/<批次>/` 生成中文简报 `report.md` 和来源清单 `sources.jsonl`。只想看结果时加上“只给我链接和摘要，不存文件”。实际覆盖取决于搜索索引和网站可访问性。
+
+有已核实可采集的静态网页时，Skill 调用 `.venv/bin/python -m src.collect <清单路径>`，只请求清单中标为 `ready` 的 HTML 和对应站点的 robots.txt。请仅使用核实过的清单。正文保存到同批次的 `collected/pages.jsonl`，去重、跳过和失败原因见 `collected/results.jsonl`。重复运行请换新批次。搜索由 Codex 完成，批量采集器接收清单。
+
+## 安装依赖与按网址采集
+
+使用 Python 3.12，在仓库根目录运行以下命令。
 
 ```sh
-python3 -m venv .venv
+python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m unittest discover -s tests
 .venv/bin/python src/crawl.py https://example.org/ --output data/sample.jsonl
@@ -43,4 +55,4 @@ python3 -c 'from src.rag import documents; import json; [print(json.dumps(d, ens
 - [$web-crawler](.agents/skills/web-crawler/SKILL.md) 用上一步已确认的 HTML 来源，每站先采一页并核对正文。
 - [$rag-builder](.agents/skills/rag-builder/SKILL.md) 把本批网页分块，检查原文和引用，输出 JSONL。
 
-可按顺序组合，也可单独使用。发现来源依赖实际可用的搜索或目录服务。跨仓库复用时复制对应技能目录，网页采集还需 src/crawl.py 和 requirements.txt。分块脚本仅依赖 Python 标准库。
+可按顺序组合，也可单独使用。发现来源依赖实际可用的搜索或目录服务。跨仓库复用时复制对应技能目录，单站采集还需 src/crawl.py 和 requirements.txt。话题搜索如需批量保存正文，请保留 DataClaw 目录结构和 src/collect.py。分块脚本仅依赖 Python 标准库。

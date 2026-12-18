@@ -11,7 +11,7 @@ SKILLS = ROOT / '.agents/skills'
 
 class Skills(unittest.TestCase):
     def test_metadata(self):
-        for name in ['source-discovery', 'web-crawler', 'rag-builder']:
+        for name in ['topic-search', 'source-discovery', 'web-crawler', 'rag-builder']:
             doc = (SKILLS / name / 'SKILL.md').read_text()
             self.assertTrue(doc.startswith(f'---\nname: {name}\ndescription: '))
             self.assertIn('\n---\n', doc)
