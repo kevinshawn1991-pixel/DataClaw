@@ -57,7 +57,7 @@ def collect_rows(sources, session, pages):
             if origin not in sites:
                 sites[origin] = Site(session, url)
             page = sites[origin].read(url)
-            record = extract(page, url, source.get('selector'), source.get('lang'))
+            record = extract(page, url, source.get('selector'), source.get('lang'), source.get('exclude'))
         except SkippedPage as error:
             yield dict(source, collection='skipped', collection_reason=str(error))
             continue
@@ -88,7 +88,7 @@ def collect(manifest):
             row = json.loads(line)
             if not isinstance(row, dict) or not isinstance(row.get('url'), str):
                 raise ValueError(f'清单第 {number} 行缺少网址')
-            for key in ('selector', 'lang'):
+            for key in ('selector', 'lang', 'exclude'):
                 if row.get(key) is not None and not isinstance(row[key], str):
                     raise ValueError(f'清单第 {number} 行的 {key} 应为字符串')
             sources.append(row)

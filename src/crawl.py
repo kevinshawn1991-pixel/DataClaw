@@ -52,9 +52,18 @@ class Site:
         return BeautifulSoup(response.content, 'html.parser', from_encoding=encoding)
 
 
-def extract(page, url, selector=None, lang=None):
-    for node in page.select('script, style, nav, noscript, template'):
+DEFAULT_NOISE = (
+    'script, style, nav, noscript, template, footer, aside, [role="navigation"], '
+    '.mw-editsection, .navbox, .reflist, .references, .ambox, .catlinks, .printfooter'
+)
+
+
+def extract(page, url, selector=None, lang=None, exclude=None):
+    for node in page.select(DEFAULT_NOISE):
         node.decompose()
+    if exclude:
+        for node in page.select(exclude):
+            node.decompose()
     body = page.select_one(selector) if selector else (page.article or page.main or page.body)
     if body:
         # Syntax highlighting often wraps each token in its own span.
@@ -70,7 +79,7 @@ def extract(page, url, selector=None, lang=None):
     return record
 
 
-def crawl(start, limit, output, selector=None, lang=None):
+def crawl(start, limit, output, selector=None, lang=None, exclude=None):
     origin = urlsplit(start)
     if origin.scheme not in ('http', 'https') or not origin.hostname or limit < 1:
         raise ValueError('请指定 HTTP(S) 网址和正整数页数')
@@ -97,7 +106,7 @@ def crawl(start, limit, output, selector=None, lang=None):
                     seen.add(target)
                     queue.append(target)
             try:
-                record = extract(page, url, selector, lang)
+                record = extract(page, url, selector, lang, exclude)
             except SkippedPage as error:
                 print(error, url)
                 continue
@@ -110,7 +119,8 @@ if __name__ == '__main__':
     parser.add_argument('url')
     parser.add_argument('--limit', type=int, default=1)
     parser.add_argument('--selector')
+    parser.add_argument('--exclude', help='CSS selector for extra non-content elements to strip')
     parser.add_argument('--output', type=Path, default=Path('data/pages.jsonl'))
     parser.add_argument("--lang", help="Verified language for all pages in this batch")
     args = parser.parse_args()
-    crawl(args.url, args.limit, args.output, args.selector, args.lang)
+    crawl(args.url, args.limit, args.output, args.selector, args.lang, args.exclude)

@@ -33,3 +33,21 @@ class CrawlTest(unittest.TestCase):
             self.assertEqual([r['text'] for r in rows], ['第一段\n第二段', '下一篇'])
             self.assertEqual(get.call_args.args[0], 'https://example.test/2')
             self.assertEqual(get.call_count, 3)
+
+    def test_noise_and_exclude_stripping(self):
+        from bs4 import BeautifulSoup
+        from src.crawl import extract
+
+        html = (
+            '<title>词条</title><main>'
+            '<div class="ambox">版权提示</div>'
+            '<p>核心正文<span class="mw-editsection">[编辑]</span></p>'
+            '<div class="promo-banner">推广</div>'
+            '<div class="reflist">参考文献 1</div>'
+            '<footer>页脚</footer>'
+            '</main>'
+        )
+        rec = extract(BeautifulSoup(html, 'html.parser'), 'https://example.test/doc',
+                      selector='main', lang='zh', exclude='.promo-banner')
+        self.assertEqual(rec['text'], '核心正文')
+        self.assertEqual(rec['lang'], 'zh')

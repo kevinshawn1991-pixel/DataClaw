@@ -1,4 +1,4 @@
 interface:
-  display_name: "话题全网搜索"
-  short_description: "输入一个话题，搜索中英文公开资料，整理来源、要点和可采集的正文"
-  default_prompt: "请用 $topic-search 搜索我提供的话题，整理关键发现、原文链接和可采集的正文。"
+  display_name: "话题全网搜索与采集"
+  short_description: "按子维度搜索中英文公开资料，核验采集正文，并可衔接构建 RAG 知识底座"
+  default_prompt: "请用 $topic-search 搜索我提供的话题，拆解核心维度，整理关键发现、原文链接和可采集的正文。"
