@@ -14,3 +14,9 @@ python3 -m venv .venv
 默认只采集入口页。添加 `--limit 10` 可按链接顺序最多检查十个同源网址，跳过的链接也计入上限。遵循 robots.txt，至少间隔一秒。遇到重定向请使用最终网址。
 
 默认提取首个 article，其次是 main 或 body。可以用 `--selector '.post-content'` 指定正文。请先核对单页内容，再扩大范围。暂不执行 JavaScript，也不会自动合并分页文章。
+
+## 健身动作库
+
+[中文筛选表](datasets/fitness.csv) 和 [原始字段 JSONL](datasets/fitness.jsonl) 来自 [Free Exercise DB](https://github.com/yuhonas/free-exercise-db)（[Unlicense](https://github.com/yuhonas/free-exercise-db/blob/main/LICENSE)）。保留英文步骤，未下载图片。缺少步骤的记录在表中标为“原数据缺失”。分类沿用来源，未经专业审核。
+
+运行 `python3 src/fitness.py` 可刷新 data/ 下的两个同名文件（覆盖旧导出）。使用 Python 3.10 或更高版本，无需安装依赖。
