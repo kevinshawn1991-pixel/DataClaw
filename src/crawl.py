@@ -10,7 +10,7 @@ import requests
 from bs4 import BeautifulSoup
 
 
-def crawl(start, limit, output, selector=None):
+def crawl(start, limit, output, selector=None, lang=None):
     origin = urlsplit(start)
     if origin.scheme not in ('http', 'https') or not origin.hostname or limit < 1:
         raise ValueError('请指定 HTTP(S) 网址和正整数页数')
@@ -65,6 +65,8 @@ def crawl(start, limit, output, selector=None):
                 title = page.title or page.h1
                 record = dict(url=url, title=title.get_text(strip=True) if title else '',
                               text=body.get_text('\n', strip=True))
+                if lang:
+                    record["lang"] = lang
                 file.write(json.dumps(record, ensure_ascii=False) + '\n')
                 print('已保存', url)
             else:
@@ -77,5 +79,6 @@ if __name__ == '__main__':
     parser.add_argument('--limit', type=int, default=1)
     parser.add_argument('--selector')
     parser.add_argument('--output', type=Path, default=Path('data/pages.jsonl'))
+    parser.add_argument("--lang", help="Verified language for all pages in this batch")
     args = parser.parse_args()
-    crawl(args.url, args.limit, args.output, args.selector)
+    crawl(args.url, args.limit, args.output, args.selector, args.lang)

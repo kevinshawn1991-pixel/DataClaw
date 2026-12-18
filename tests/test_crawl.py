@@ -27,8 +27,9 @@ class CrawlTest(unittest.TestCase):
             response('<main>下一篇</main>')]
         with TemporaryDirectory(dir='.') as tmp:
             path = Path(tmp) / 'result'
-            crawl('https://example.test/', 5, path)
+            crawl('https://example.test/', 5, path, lang='zh')
             rows = list(map(json.loads, path.read_text().splitlines()))
+            self.assertEqual(rows[0]['lang'], 'zh')
             self.assertEqual([r['text'] for r in rows], ['第一段\n第二段', '下一篇'])
             self.assertEqual(get.call_args.args[0], 'https://example.test/2')
             self.assertEqual(get.call_count, 3)
